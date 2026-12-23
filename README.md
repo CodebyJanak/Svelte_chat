@@ -1,54 +1,19 @@
-# sv
+# Connectly
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Connectly is a SvelteKit real-time communication platform.
 
-## Creating a project
+## Phase 1 setup
 
-If you're seeing this, you've probably already done this step. Congrats!
+1. Start PostgreSQL: `docker compose up -d postgres`
+2. Copy `.env.example` to `.env` and replace development values if needed.
+3. Generate auth tables: `npm run auth:schema`
+4. Push the database schema: `npm run db:push`
+5. Start the app: `npm run dev`
 
-```sh
-# create a new project
-npx sv create my-app
-```
+## Available scripts
 
-To recreate this project with the same configuration:
-
-```sh
-# recreate this project
-npx sv@1.12.1 create --template minimal --types ts --add prettier eslint tailwindcss="plugins:none" vitest="usages:unit" playwright="demo:no" drizzle="database:postgresql+postgresql:postgres.js+docker:no" better-auth="demo:password" sveltekit-adapter="adapter:node" --install npm .
-```
-
-## Adding features
-
-Add features to your project with `sv add`:
-
-```sh
-npx sv add
-```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
+- `npm run dev` - start SvelteKit
+- `npm run check` - run Svelte and TypeScript checks
+- `npm run lint` - run formatting and lint checks
+- `npm run test:unit -- --run` - run unit tests
+- `npm run db:push` - apply the Drizzle schema
