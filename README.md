@@ -17,3 +17,31 @@ Connectly is a SvelteKit real-time communication platform.
 - `npm run lint` - run formatting and lint checks
 - `npm run test:unit -- --run` - run unit tests
 - `npm run db:push` - apply the Drizzle schema
+
+## Phase 2 user system
+
+Phase 2 adds application profiles and server-authorized social relationships:
+
+- Profiles are linked one-to-one with Better Auth users in `user_profiles`.
+- Usernames are normalized to lowercase and restricted to 3–30 letters, numbers, or underscores.
+- Public IDs use the `CNX-` prefix and seven collision-resistant random characters.
+- Discovery searches username, public ID, or email. Email matches never expose the email.
+- Contact requests are stored in `contact_requests`; accepted relationships are stored canonically in `user_contacts`.
+- Block relationships are stored in `user_blocks` and remove existing contact interactions.
+- `user_presence` stores actual connection presence for Phase 4. For now it remains offline; status preferences are separate.
+- Local avatar uploads are limited to JPEG, PNG, and WebP at 2 MB or less.
+
+## Phase 2 routes
+
+- `/app/settings/profile`
+- `/app/profile/[username]`
+- `/app/discover`
+- `/app/friends`
+- `/app/friends/requests`
+- `/app/blocked`
+
+## Database migration
+
+- Generate migrations: `npm run db:generate`
+- Apply migrations: `npm run db:migrate`
+- Push the current development schema: `npm run db:push`
