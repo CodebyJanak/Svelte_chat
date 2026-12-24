@@ -45,3 +45,29 @@ Phase 2 adds application profiles and server-authorized social relationships:
 - Generate migrations: `npm run db:generate`
 - Apply migrations: `npm run db:migrate`
 - Push the current development schema: `npm run db:push`
+
+## Phase 3 messaging
+
+Phase 3 uses PostgreSQL-backed direct and group conversations. No Socket.IO or live
+broadcasting is implemented.
+
+- Conversations use `conversations`, `conversation_members`, `messages`, and
+  `message_reactions`.
+- Direct conversations use a sorted `direct_key` and a unique index to reuse concurrent
+  conversations safely.
+- Message history uses stable `(createdAt, id)` cursor pagination.
+- Every conversation and message operation derives authorization from the session and
+  verifies membership.
+- Reactions are unique per message, user, and emoji.
+- `lastReadAt` and soft-deleted messages provide unread and history behavior.
+- The unread count excludes the member's own messages.
+
+Phase 3 routes:
+
+- `/app/messages`
+- `/app/messages/new`
+- `/app/messages/group/new`
+- `/app/messages/[conversationId]`
+- `/app/messages/[conversationId]/members`
+
+The Phase 3 migration is `drizzle/0001_phase3.sql`.

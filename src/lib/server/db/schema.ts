@@ -17,6 +17,14 @@ export const contactRequestStatus = pgEnum('contact_request_status', [
 	'cancelled'
 ]);
 
+export const conversationType = pgEnum('conversation_type', ['DIRECT', 'GROUP']);
+export const conversationMemberRole = pgEnum('conversation_member_role', [
+	'OWNER',
+	'ADMIN',
+	'MEMBER'
+]);
+export const messageType = pgEnum('message_type', ['TEXT', 'SYSTEM']);
+
 export const userProfiles = pgTable(
 	'user_profiles',
 	{
@@ -113,3 +121,99 @@ export const userPresence = pgTable('user_presence', {
 		.$onUpdate(() => new Date())
 		.notNull()
 });
+
+export const conversations = pgTable(
+	'conversations',
+	{
+		id: text('id').primaryKey(),
+		type: conversationType('type').notNull(),
+		name: text('name'),
+		description: text('description'),
+		avatarUrl: text('avatar_url'),
+		directKey: text('direct_key'),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull(),
+		lastMessageAt: timestamp('last_message_at')
+	},
+	(table) => [
+		uniqueIndex('conversations_direct_key_unique').on(table.directKey),
+		index('conversations_type_updated_idx').on(table.type, table.updatedAt),
+		index('conversations_last_message_idx').on(table.lastMessageAt)
+	]
+);
+
+export const conversationMembers = pgTable(
+	'conversation_members',
+	{
+		id: text('id').primaryKey(),
+		conversationId: text('conversation_id')
+			.notNull()
+			.references(() => conversations.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		role: conversationMemberRole('role').notNull().default('MEMBER'),
+		joinedAt: timestamp('joined_at').defaultNow().notNull(),
+		lastReadAt: timestamp('last_read_at'),
+		mutedAt: timestamp('muted_at'),
+		archivedAt: timestamp('archived_at')
+	},
+	(table) => [
+		uniqueIndex('conversation_members_pair_unique').on(table.conversationId, table.userId),
+		index('conversation_members_user_idx').on(table.userId),
+		index('conversation_members_read_idx').on(table.conversationId, table.lastReadAt)
+	]
+);
+
+export const messages = pgTable(
+	'messages',
+	{
+		id: text('id').primaryKey(),
+		conversationId: text('conversation_id')
+			.notNull()
+			.references(() => conversations.id, { onDelete: 'cascade' }),
+		senderId: text('sender_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		content: text('content').notNull(),
+		messageType: messageType('message_type').notNull().default('TEXT'),
+		replyToMessageId: text('reply_to_message_id'),
+		editedAt: timestamp('edited_at'),
+		deletedAt: timestamp('deleted_at'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [
+		index('messages_conversation_created_idx').on(table.conversationId, table.createdAt),
+		index('messages_reply_idx').on(table.replyToMessageId),
+		index('messages_sender_idx').on(table.senderId)
+	]
+);
+
+export const messageReactions = pgTable(
+	'message_reactions',
+	{
+		id: text('id').primaryKey(),
+		messageId: text('message_id')
+			.notNull()
+			.references(() => messages.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		emoji: text('emoji').notNull(),
+		createdAt: timestamp('created_at').defaultNow().notNull()
+	},
+	(table) => [
+		uniqueIndex('message_reactions_unique').on(table.messageId, table.userId, table.emoji),
+		index('message_reactions_message_idx').on(table.messageId)
+	]
+);
