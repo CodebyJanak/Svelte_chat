@@ -71,3 +71,6 @@ Phase 3 routes:
 - `/app/messages/[conversationId]/members`
 
 The Phase 3 migration is `drizzle/0001_phase3.sql`.
+
+
+now phase 4,5,6,7,8,9,10 are waiting to devlope
