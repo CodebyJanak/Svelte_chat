@@ -1,76 +1,321 @@
 # Connectly
 
-Connectly is a SvelteKit real-time communication platform.
+Connectly is a full-stack social chat application built with SvelteKit and
+PostgreSQL. It provides account authentication, customizable profiles,
+contact discovery and requests, blocking, and direct or group conversations.
 
-## Phase 1 setup
+Repository: [CodebyJanak/Svelte_chat](https://github.com/CodebyJanak/Svelte_chat)
 
-1. Start PostgreSQL: `docker compose up -d postgres`
-2. Copy `.env.example` to `.env` and replace development values if needed.
-3. Generate auth tables: `npm run auth:schema`
-4. Push the database schema: `npm run db:push`
-5. Start the app: `npm run dev`
+## Table of Contents
 
-## Available scripts
+- [What You Can Do](#what-you-can-do)
+- [How It Works](#how-it-works)
+- [Tech Stack](#tech-stack)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Environment Variables](#environment-variables)
+- [Database Setup](#database-setup)
+- [Running the App](#running-the-app)
+- [Available Scripts](#available-scripts)
+- [Main Routes](#main-routes)
+- [Testing](#testing)
+- [Project Structure](#project-structure)
+- [Current Limitations](#current-limitations)
+- [Contributing](#contributing)
+- [License](#license)
 
-- `npm run dev` - start SvelteKit
-- `npm run check` - run Svelte and TypeScript checks
-- `npm run lint` - run formatting and lint checks
-- `npm run test:unit -- --run` - run unit tests
-- `npm run db:push` - apply the Drizzle schema
+## What You Can Do
 
-## Phase 2 user system
+- Register and sign in with email and password.
+- Create a profile with a username, display name, bio, and avatar.
+- Receive a unique `CNX-` public ID for sharing or discovery.
+- Search for people by username, public ID, or email.
+- Send, accept, reject, or cancel contact requests.
+- Remove contacts and block or unblock users.
+- Start private direct conversations or create group conversations.
+- Send, reply to, edit, soft-delete, and react to messages.
+- Paginate message history with stable cursor-based loading.
+- Mute, archive, and mark conversations as read.
+- View unread counts and manage group members and ownership.
+- Upload local avatars in JPEG, PNG, or WebP format, up to 2 MB.
 
-Phase 2 adds application profiles and server-authorized social relationships:
+## How It Works
 
-- Profiles are linked one-to-one with Better Auth users in `user_profiles`.
-- Usernames are normalized to lowercase and restricted to 3–30 letters, numbers, or underscores.
-- Public IDs use the `CNX-` prefix and seven collision-resistant random characters.
-- Discovery searches username, public ID, or email. Email matches never expose the email.
-- Contact requests are stored in `contact_requests`; accepted relationships are stored canonically in `user_contacts`.
-- Block relationships are stored in `user_blocks` and remove existing contact interactions.
-- `user_presence` stores actual connection presence for Phase 4. For now it remains offline; status preferences are separate.
-- Local avatar uploads are limited to JPEG, PNG, and WebP at 2 MB or less.
+### Authentication
 
-## Phase 2 routes
+Better Auth handles account registration, password authentication, sessions,
+and cookies. SvelteKit server hooks attach the authenticated user to each
+request, and protected application routes require a valid session.
 
-- `/app/settings/profile`
-- `/app/profile/[username]`
-- `/app/discover`
-- `/app/friends`
-- `/app/friends/requests`
-- `/app/blocked`
+### Profiles and Social Connections
 
-## Database migration
+Every authenticated account can have a profile with a normalized username.
+Usernames contain 3–30 letters, numbers, or underscores. Discovery supports
+username, public ID, and email searches, but email addresses are never
+returned in public discovery results.
 
-- Generate migrations: `npm run db:generate`
-- Apply migrations: `npm run db:migrate`
-- Push the current development schema: `npm run db:push`
+Contact requests and accepted contacts are stored separately. Blocking a user
+removes existing contact interactions and prevents blocked users from starting
+or joining conversations with the blocker.
 
-## Phase 3 messaging
+### Messaging
 
-Phase 3 uses PostgreSQL-backed direct and group conversations. No Socket.IO or live
-broadcasting is implemented.
+Conversations are stored in PostgreSQL rather than in memory. Direct chats use
+a canonical pair key so concurrent requests reuse one conversation instead of
+creating duplicates.
 
-- Conversations use `conversations`, `conversation_members`, `messages`, and
-  `message_reactions`.
-- Direct conversations use a sorted `direct_key` and a unique index to reuse concurrent
-  conversations safely.
-- Message history uses stable `(createdAt, id)` cursor pagination.
-- Every conversation and message operation derives authorization from the session and
-  verifies membership.
-- Reactions are unique per message, user, and emoji.
-- `lastReadAt` and soft-deleted messages provide unread and history behavior.
-- The unread count excludes the member's own messages.
+Every conversation, message, reaction, and membership operation checks the
+authenticated user's membership and permissions. Message history uses
+`(createdAt, id)` cursor pagination, and unread counts exclude the member's
+own messages.
 
-Phase 3 routes:
+## Tech Stack
 
-- `/app/messages`
-- `/app/messages/new`
-- `/app/messages/group/new`
-- `/app/messages/[conversationId]`
-- `/app/messages/[conversationId]/members`
+- [Svelte 5](https://svelte.dev/) and [SvelteKit](https://svelte.dev/docs/kit)
+- [Vite](https://vite.dev/)
+- [TypeScript](https://www.typescriptlang.org/)
+- [Tailwind CSS](https://tailwindcss.com/)
+- [PostgreSQL](https://www.postgresql.org/)
+- [Drizzle ORM](https://orm.drizzle.team/)
+- [Better Auth](https://www.better-auth.com/)
+- [Zod](https://zod.dev/)
+- [Vitest](https://vitest.dev/) and [Playwright](https://playwright.dev/)
 
-The Phase 3 migration is `drizzle/0001_phase3.sql`.
+## Prerequisites
 
+- **Node.js:** a current LTS release
+- **npm:** included with Node.js
+- **Docker and Docker Compose:** for the local PostgreSQL database
+- **Git:** for cloning and contributing
 
-now phase 4,5,6,7,8,9,10 are waiting to devlope
+## Quick Start
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/CodebyJanak/Svelte_chat.git
+   cd Svelte_chat
+   ```
+
+2. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+3. Create a local environment file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   On Windows PowerShell, use:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+4. Start PostgreSQL:
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+5. Generate the Better Auth schema:
+
+   ```bash
+   npm run auth:schema
+   ```
+
+6. Apply the database schema:
+
+   ```bash
+   npm run db:push
+   ```
+
+7. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+8. Open `http://localhost:5173`.
+
+## Environment Variables
+
+Create `.env` from `.env.example`:
+
+```dotenv
+DATABASE_URL="postgres://connectly:connectly@localhost:5432/connectly"
+ORIGIN="http://localhost:5173"
+BETTER_AUTH_SECRET=""
+```
+
+| Variable             | Purpose                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL connection string. The Docker setup uses the value shown above.                |
+| `ORIGIN`             | Public origin used by the app and Better Auth. Use `http://localhost:5173` locally.       |
+| `BETTER_AUTH_SECRET` | High-entropy signing secret for authentication. Use a strong, unique value in production. |
+
+Do not commit a real secret or production credentials. Replace the placeholder
+with a securely generated value before deploying.
+
+## Database Setup
+
+Docker Compose creates a PostgreSQL 17 database named `connectly` with
+persisted storage in the `connectly-postgres` volume.
+
+Useful database commands:
+
+```bash
+# Apply the current development schema
+npm run db:push
+
+# Generate a migration from schema changes
+npm run db:generate
+
+# Run pending migrations
+npm run db:migrate
+
+# Open Drizzle Studio
+npm run db:studio
+```
+
+The repository also includes migration
+[`drizzle/0001_phase3.sql`](drizzle/0001_phase3.sql) for the Phase 3 messaging
+schema.
+
+To stop the database:
+
+```bash
+docker compose down
+```
+
+To stop it and delete all local database data:
+
+```bash
+docker compose down -v
+```
+
+> The destructive `down -v` command permanently removes the Docker volume.
+
+## Running the App
+
+Development:
+
+```bash
+npm run dev
+```
+
+Production build:
+
+```bash
+npm run build
+npm run preview
+```
+
+The Node adapter is configured in `svelte.config.js`. Set the environment
+variables to your production database URL, public origin, and secret before
+starting the built app.
+
+## Available Scripts
+
+| Command                      | Description                                 |
+| ---------------------------- | ------------------------------------------- |
+| `npm run dev`                | Start the Vite/SvelteKit development server |
+| `npm run build`              | Create a production build                   |
+| `npm run preview`            | Preview the production build                |
+| `npm run check`              | Run Svelte and TypeScript checks            |
+| `npm run lint`               | Check formatting and lint rules             |
+| `npm run format`             | Format the repository with Prettier         |
+| `npm run test:unit -- --run` | Run unit tests once                         |
+| `npm run test:e2e`           | Install Playwright and run browser tests    |
+| `npm test`                   | Run unit and end-to-end test suites         |
+| `npm run db:push`            | Push the current schema to PostgreSQL       |
+| `npm run db:generate`        | Generate Drizzle migrations                 |
+| `npm run db:migrate`         | Apply Drizzle migrations                    |
+| `npm run db:studio`          | Open Drizzle Studio                         |
+| `npm run auth:schema`        | Regenerate the Better Auth database schema  |
+
+## Main Routes
+
+| Route                                    | Purpose                                         |
+| ---------------------------------------- | ----------------------------------------------- |
+| `/`                                      | Public landing page                             |
+| `/auth/login`                            | Sign in or register                             |
+| `/app`                                   | Signed-in application overview                  |
+| `/app/settings/profile`                  | Edit profile information and discovery settings |
+| `/app/profile/[username]`                | View a public profile                           |
+| `/app/discover`                          | Search for and add or block users               |
+| `/app/friends`                           | View accepted contacts                          |
+| `/app/friends/requests`                  | Manage incoming and outgoing requests           |
+| `/app/blocked`                           | View and unblock blocked users                  |
+| `/app/messages`                          | View conversations and unread counts            |
+| `/app/messages/new`                      | Start a direct conversation                     |
+| `/app/messages/group/new`                | Create a group conversation                     |
+| `/app/messages/[conversationId]`         | Read and send conversation messages             |
+| `/app/messages/[conversationId]/members` | Manage group members and ownership              |
+
+## Testing
+
+Run all static checks and unit tests:
+
+```bash
+npm run check
+npm run lint
+npm run test:unit -- --run
+```
+
+Run browser tests:
+
+```bash
+npm run test:e2e
+```
+
+Integration tests in
+[`src/lib/server/messaging.integration.spec.ts`](src/lib/server/messaging.integration.spec.ts)
+can use `TEST_DATABASE_URL` for a separate test PostgreSQL database.
+
+## Project Structure
+
+```text
+src/
+  hooks.server.ts         Better Auth request hook
+  routes/
+    auth/                 Sign-in and registration
+    app/                  Protected application pages
+  lib/
+    server/
+      auth.ts             Better Auth configuration
+      conversations.ts    Conversation and membership logic
+      messages.ts         Message, reaction, and cursor logic
+      profiles.ts         Profile and contact logic
+      db/                 Drizzle database and schemas
+drizzle/
+  migrations and metadata
+static/
+  public static assets
+test-results/
+  Playwright test output
+```
+
+## Current Limitations
+
+- Live real-time delivery and typing/presence updates are not implemented.
+- `user_presence` stores an offline default and status preference separately;
+  it is not yet updated from active WebSocket or network state.
+- No public deployment or live demo URL is currently documented.
+- Screenshots and a product demo are not included in this repository yet.
+
+## Contributing
+
+1. Create a branch from `main`.
+2. Keep changes focused and follow the existing SvelteKit and Drizzle patterns.
+3. Run `npm run check`, `npm run lint`, and the relevant test suite.
+4. Open a pull request that explains the behavior change and includes
+   screenshots for meaningful UI changes.
+
+## License
+
+No license file is currently included in this repository. Copyright for the
+code remains with the repository owner until a license is added.
