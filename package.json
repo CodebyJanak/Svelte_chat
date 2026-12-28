@@ -8,9 +8,10 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vite dev",
+		"dev": "tsx server/dev.ts",
 		"build": "vite build",
 		"preview": "vite preview",
+		"start": "tsx server/prod.ts",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
@@ -48,12 +49,15 @@
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",
+		"tsx": "^4.23.16",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.72.2",
 		"vite": "^8.3.8",
 		"vitest": "^5.1.0"
 	},
 	"dependencies": {
+		"socket.io": "^4.8.4",
+		"socket.io-client": "^4.8.4",
 		"zod": "^4.6.7"
 	}
 }

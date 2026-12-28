@@ -272,6 +272,8 @@ export async function removeGroupMember(conversationId: string, actorId: string,
 				eq(conversationMembers.userId, targetId)
 			)
 		);
+	const { removeUserFromConversationRoom } = await import('./socket/registry.ts');
+	removeUserFromConversationRoom(conversationId, targetId);
 }
 
 export async function transferOwnership(conversationId: string, actorId: string, targetId: string) {
@@ -328,4 +330,6 @@ export async function leaveGroup(conversationId: string, actorId: string) {
 				eq(conversationMembers.userId, actorId)
 			)
 		);
+	const { removeUserFromConversationRoom } = await import('./socket/registry.ts');
+	removeUserFromConversationRoom(conversationId, actorId);
 }

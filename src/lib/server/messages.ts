@@ -157,6 +157,47 @@ export async function getMessages(
 	};
 }
 
+export async function getMessagesAfter(
+	conversationId: string,
+	userId: string,
+	afterCreatedAt: Date,
+	afterId: string,
+	limit = 50
+) {
+	await requireConversationMember(conversationId, userId);
+	const safeLimit = Math.min(Math.max(limit, 1), 50);
+	const rows = await db
+		.select({
+			message: messages,
+			sender: userProfiles
+		})
+		.from(messages)
+		.innerJoin(userProfiles, eq(userProfiles.userId, messages.senderId))
+		.where(
+			and(
+				eq(messages.conversationId, conversationId),
+				or(
+					sql`${messages.createdAt} > ${afterCreatedAt}`,
+					and(eq(messages.createdAt, afterCreatedAt), sql`${messages.id} > ${afterId}`)
+				)
+			)
+		)
+		.orderBy(desc(messages.createdAt), desc(messages.id))
+		.limit(safeLimit);
+
+	return rows.reverse().map(({ message, sender }) => ({
+		...message,
+		content: message.deletedAt ? 'Message deleted' : message.content,
+		sender: {
+			id: sender.userId,
+			displayName: sender.displayName,
+			username: sender.username,
+			avatarUrl: sender.avatarUrl
+		},
+		reactions: []
+	}));
+}
+
 export async function editMessage(
 	messageId: string,
 	actorId: string,

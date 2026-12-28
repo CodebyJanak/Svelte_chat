@@ -1,10 +1,242 @@
 <script lang="ts">
 	import type { ActionData, PageProps } from './$types';
 	import { resolve } from '$app/paths';
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+	import { disconnectSocket, getSocket } from '#lib/client/socket.ts';
 
 	let { data, form }: { data: PageProps['data']; form: ActionData } = $props();
 	let replyTo = $state<string | null>(null);
 	let editingId = $state<string | null>(null);
+	type RealtimeMessage = (typeof data.history.items)[number] & {
+		optimistic?: boolean;
+		sendFailed?: boolean;
+	};
+	let messages = $state<RealtimeMessage[]>(untrack(() => [...data.history.items]));
+	let messageDraft = $state('');
+	let sendError = $state('');
+	let connectionState = $state<'Connected' | 'Reconnecting' | 'Disconnected'>('Disconnected');
+	let typingUsers = new SvelteMap<string, number>();
+	let presence = new SvelteMap<string, string>();
+	let typingTimer: ReturnType<typeof setTimeout> | null = null;
+	let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function nameForUser(userId: string) {
+		return data.members.find((row) => row.member.userId === userId)?.profile.displayName ?? 'User';
+	}
+
+	function typingLabel() {
+		const names = [...typingUsers.keys()]
+			.filter((userId) => userId !== data.member.userId)
+			.map(nameForUser);
+		if (names.length === 0) return '';
+		if (names.length === 1) return `${names[0]} is typing...`;
+		if (names.length === 2) return `${names[0]} and ${names[1]} are typing...`;
+		return `${names[0]}, ${names[1]}, and ${names.length - 2} others are typing...`;
+	}
+
+	function synchronize() {
+		const socket = getSocket();
+		const last = [...messages]
+			.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+			.at(-1);
+		socket.emit(
+			'sync:messages',
+			{
+				conversationId: data.conversation!.id,
+				cursor: last ? { createdAt: new Date(last.createdAt).toISOString(), id: last.id } : null
+			},
+			(response: { ok: boolean; items?: RealtimeMessage[] }) => {
+				if (!response.ok || !response.items) return;
+				for (const item of response.items) {
+					if (!messages.some((existing) => existing.id === item.id)) messages = [...messages, item];
+				}
+			}
+		);
+		socket.emit('read:mark', { conversationId: data.conversation!.id });
+	}
+
+	function handleSend(event: SubmitEvent) {
+		event.preventDefault();
+		const content = messageDraft.trim();
+		if (!content) return;
+		const tempId = crypto.randomUUID();
+		const optimistic: RealtimeMessage = {
+			id: tempId,
+			conversationId: data.conversation!.id,
+			senderId: data.member.userId,
+			content,
+			messageType: 'TEXT',
+			replyToMessageId: replyTo,
+			editedAt: null,
+			deletedAt: null,
+			createdAt: new Date(),
+			updatedAt: new Date(),
+			sender: {
+				id: data.member.userId,
+				displayName:
+					data.members.find((row) => row.member.userId === data.member.userId)?.profile
+						.displayName ?? 'You',
+				username:
+					data.members.find((row) => row.member.userId === data.member.userId)?.profile.username ??
+					'you',
+				avatarUrl:
+					data.members.find((row) => row.member.userId === data.member.userId)?.profile.avatarUrl ??
+					null
+			},
+			replyPreview: null,
+			reactions: [],
+			optimistic: true
+		};
+		messages = [...messages, optimistic];
+		messageDraft = '';
+		sendError = '';
+		const socket = getSocket();
+		socket.emit(
+			'message:send',
+			{
+				conversationId: data.conversation!.id,
+				content,
+				replyToMessageId: replyTo ?? undefined,
+				tempId
+			},
+			(response: {
+				ok: boolean;
+				message?: RealtimeMessage | string;
+				tempId?: string;
+				error?: string;
+			}) => {
+				if (!response.ok) {
+					messages = messages.map((item) =>
+						item.id === tempId ? { ...item, sendFailed: true, optimistic: false } : item
+					);
+					sendError =
+						typeof response.message === 'string'
+							? response.message
+							: (response.error ?? 'Unable to send message.');
+					return;
+				}
+				if (response.message && typeof response.message !== 'string') {
+					messages = messages
+						.filter((item) => item.id !== tempId)
+						.concat(response.message)
+						.filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index);
+				}
+				replyTo = null;
+			}
+		);
+	}
+
+	function handleTyping() {
+		const socket = getSocket();
+		socket.emit('typing:start', { conversationId: data.conversation!.id });
+		if (typingTimer) clearTimeout(typingTimer);
+		typingTimer = setTimeout(() => {
+			socket.emit('typing:stop', { conversationId: data.conversation!.id });
+		}, 2_000);
+	}
+
+	onMount(() => {
+		const socket = getSocket();
+		socket.on('connect', () => {
+			connectionState = 'Connected';
+			socket.emit('conversation:join', { conversationId: data.conversation!.id });
+			void synchronize();
+		});
+		socket.on('disconnect', () => {
+			connectionState = 'Disconnected';
+		});
+		socket.on('reconnect_attempt', () => {
+			connectionState = 'Reconnecting';
+		});
+		socket.on('message:new', (message: RealtimeMessage) => {
+			if (message.conversationId !== data.conversation!.id) return;
+			messages = messages.some((item) => item.id === message.id)
+				? messages
+				: [...messages, message];
+			void synchronize();
+		});
+		socket.on('message:edited', (message: RealtimeMessage) => {
+			messages = messages.map((item) => (item.id === message.id ? { ...item, ...message } : item));
+		});
+		socket.on('message:deleted', (message: RealtimeMessage) => {
+			messages = messages.map((item) =>
+				item.id === message.id
+					? { ...item, deletedAt: message.deletedAt, content: 'Message deleted' }
+					: item
+			);
+		});
+		socket.on(
+			'reaction:added',
+			(event: { conversationId: string; messageId: string; emoji: string }) => {
+				if (event.conversationId !== data.conversation!.id) return;
+				messages = messages.map((item) => {
+					if (item.id !== event.messageId) return item;
+					const reaction = item.reactions.find((row) => row.emoji === event.emoji);
+					return {
+						...item,
+						reactions: reaction
+							? item.reactions.map((row) =>
+									row.emoji === event.emoji ? { ...row, count: row.count + 1 } : row
+								)
+							: [...item.reactions, { emoji: event.emoji, count: 1 }]
+					};
+				});
+			}
+		);
+		socket.on(
+			'reaction:removed',
+			(event: { conversationId: string; messageId: string; emoji: string }) => {
+				if (event.conversationId !== data.conversation!.id) return;
+				messages = messages.map((item) =>
+					item.id === event.messageId
+						? {
+								...item,
+								reactions: item.reactions
+									.filter((row) => row.emoji !== event.emoji)
+									.concat(
+										item.reactions
+											.filter((row) => row.emoji === event.emoji && row.count > 1)
+											.map((row) => ({ ...row, count: row.count - 1 }))
+									)
+							}
+						: item
+				);
+			}
+		);
+		socket.on('typing:start', (event: { conversationId: string; userId: string }) => {
+			if (event.conversationId !== data.conversation!.id) return;
+			typingUsers.set(event.userId, Date.now());
+		});
+		socket.on('typing:stop', (event: { conversationId: string; userId: string }) => {
+			if (event.conversationId !== data.conversation!.id) return;
+			typingUsers.delete(event.userId);
+		});
+		socket.on('presence:update', (event: { userId: string; status: string }) => {
+			presence.set(event.userId, event.status);
+		});
+
+		return () => {
+			socket.off('connect');
+			socket.off('disconnect');
+			socket.off('reconnect_attempt');
+			socket.off('message:new');
+			socket.off('message:edited');
+			socket.off('message:deleted');
+			socket.off('reaction:added');
+			socket.off('reaction:removed');
+			socket.off('typing:start');
+			socket.off('typing:stop');
+			socket.off('presence:update');
+			socket.emit('conversation:leave', { conversationId: data.conversation!.id });
+		};
+	});
+
+	onDestroy(() => {
+		if (typingTimer) clearTimeout(typingTimer);
+		if (syncTimer) clearTimeout(syncTimer);
+		disconnectSocket();
+	});
 </script>
 
 <section class="mx-auto flex h-[calc(100vh-73px)] max-w-5xl flex-col px-3 sm:px-6">
@@ -17,6 +249,7 @@
 							.displayName ?? 'Direct conversation')
 					: data.conversation?.name}
 			</h1>
+			<p class="mt-1 text-xs text-slate-500">{connectionState}</p>
 		</div>
 		{#if data.conversation?.type === 'GROUP'}
 			<a
@@ -31,10 +264,10 @@
 	</header>
 
 	<div class="min-h-0 flex-1 space-y-4 overflow-y-auto py-5">
-		{#if data.history.items.length === 0}
+		{#if messages.length === 0}
 			<p class="py-16 text-center text-slate-400">No messages yet. Start the conversation.</p>
 		{/if}
-		{#each [...data.history.items].reverse() as item (item.id)}
+		{#each [...messages].reverse() as item (item.id)}
 			<article class="rounded-xl border border-white/10 p-4">
 				<div class="flex items-start gap-3">
 					<div
@@ -125,13 +358,22 @@
 								</form>
 							</div>
 						{/if}
+						{#if item.optimistic}<span class="mt-2 block text-xs text-slate-500">
+								Sending...
+							</span>{/if}
+						{#if item.sendFailed}<span class="mt-2 block text-xs text-red-400">
+								Failed to send
+							</span>{/if}
 					</div>
 				</div>
 			</article>
 		{/each}
 	</div>
 
-	<form method="post" action="?/send" class="border-t border-white/10 py-4">
+	{#if typingLabel()}
+		<p class="border-t border-white/10 pt-3 text-sm text-slate-400">{typingLabel()}</p>
+	{/if}
+	<form method="post" action="?/send" onsubmit={handleSend} class="border-t border-white/10 py-4">
 		{#if replyTo}<div class="mb-2 flex items-center justify-between text-xs text-slate-400">
 				<span>Reply attached</span><button type="button" onclick={() => (replyTo = null)}>
 					Cancel
@@ -141,6 +383,8 @@
 		<div class="flex gap-2">
 			<textarea
 				name="content"
+				bind:value={messageDraft}
+				oninput={handleTyping}
 				required
 				maxlength="4000"
 				rows="2"
@@ -152,5 +396,6 @@
 			</button>
 		</div>
 		{#if form?.message}<p role="alert" class="mt-2 text-sm text-red-400">{form.message}</p>{/if}
+		{#if sendError}<p role="alert" class="mt-2 text-sm text-red-400">{sendError}</p>{/if}
 	</form>
 </section>

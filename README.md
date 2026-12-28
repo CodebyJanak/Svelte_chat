@@ -69,6 +69,28 @@ authenticated user's membership and permissions. Message history uses
 `(createdAt, id)` cursor pagination, and unread counts exclude the member's
 own messages.
 
+### Real-Time Communication
+
+The custom Node development and production servers attach Socket.IO to the
+same HTTP listener as SvelteKit. The Socket.IO handshake verifies the Better
+Auth session cookie server-side; a client-provided user ID is never trusted.
+Every room join and sensitive event rechecks PostgreSQL conversation
+membership. Socket events reuse the existing message, reaction, and read-state
+services, so PostgreSQL remains the source of truth.
+
+Supported real-time events include persisted message creation, edit, deletion,
+reactions, typing indicators, read receipts, and presence updates. Conversation
+rooms use `conversation:<conversationId>` names and are populated only from
+database memberships. The UI reconciles message IDs to prevent duplicate
+displays and synchronizes missed messages using the existing `(createdAt, id)`
+cursor strategy.
+
+Presence uses an in-memory, single-instance connection store. It is removed
+from the active connection count only after a user's final socket disconnects.
+The store is isolated behind a small interface so a Redis-backed implementation
+can replace it for horizontal scaling. Redis Socket.IO adapter support is not
+enabled for the basic local setup.
+
 ## Tech Stack
 
 - [Svelte 5](https://svelte.dev/) and [SvelteKit](https://svelte.dev/docs/kit)
@@ -78,6 +100,7 @@ own messages.
 - [PostgreSQL](https://www.postgresql.org/)
 - [Drizzle ORM](https://orm.drizzle.team/)
 - [Better Auth](https://www.better-auth.com/)
+- [Socket.IO](https://socket.io/)
 - [Zod](https://zod.dev/)
 - [Vitest](https://vitest.dev/) and [Playwright](https://playwright.dev/)
 
@@ -149,13 +172,17 @@ Create `.env` from `.env.example`:
 DATABASE_URL="postgres://connectly:connectly@localhost:5432/connectly"
 ORIGIN="http://localhost:5173"
 BETTER_AUTH_SECRET=""
+PORT="5173"
+SOCKET_ALLOWED_ORIGINS="http://localhost:5173"
 ```
 
-| Variable             | Purpose                                                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| `DATABASE_URL`       | PostgreSQL connection string. The Docker setup uses the value shown above.                |
-| `ORIGIN`             | Public origin used by the app and Better Auth. Use `http://localhost:5173` locally.       |
-| `BETTER_AUTH_SECRET` | High-entropy signing secret for authentication. Use a strong, unique value in production. |
+| Variable                 | Purpose                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | PostgreSQL connection string. The Docker setup uses the value shown above.                  |
+| `ORIGIN`                 | Public origin used by the app and Better Auth. Use `http://localhost:5173` locally.         |
+| `BETTER_AUTH_SECRET`     | High-entropy signing secret for authentication. Use a strong, unique value in production.   |
+| `PORT`                   | HTTP and Socket.IO server port. Defaults to `5173` in development and `3000` in production. |
+| `SOCKET_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to connect to Socket.IO in production.              |
 
 Do not commit a real secret or production credentials. Replace the placeholder
 with a securely generated value before deploying.
@@ -211,31 +238,33 @@ Production build:
 
 ```bash
 npm run build
-npm run preview
+npm run start
 ```
 
-The Node adapter is configured in `svelte.config.js`. Set the environment
-variables to your production database URL, public origin, and secret before
-starting the built app.
+The development and production servers share one HTTP listener with Socket.IO.
+Set `DATABASE_URL`, `ORIGIN`, `BETTER_AUTH_SECRET`, `PORT`, and
+`SOCKET_ALLOWED_ORIGINS` before starting. Production should serve one Node
+instance behind HTTPS and use an explicit origin allowlist.
 
 ## Available Scripts
 
-| Command                      | Description                                 |
-| ---------------------------- | ------------------------------------------- |
-| `npm run dev`                | Start the Vite/SvelteKit development server |
-| `npm run build`              | Create a production build                   |
-| `npm run preview`            | Preview the production build                |
-| `npm run check`              | Run Svelte and TypeScript checks            |
-| `npm run lint`               | Check formatting and lint rules             |
-| `npm run format`             | Format the repository with Prettier         |
-| `npm run test:unit -- --run` | Run unit tests once                         |
-| `npm run test:e2e`           | Install Playwright and run browser tests    |
-| `npm test`                   | Run unit and end-to-end test suites         |
-| `npm run db:push`            | Push the current schema to PostgreSQL       |
-| `npm run db:generate`        | Generate Drizzle migrations                 |
-| `npm run db:migrate`         | Apply Drizzle migrations                    |
-| `npm run db:studio`          | Open Drizzle Studio                         |
-| `npm run auth:schema`        | Regenerate the Better Auth database schema  |
+| Command                      | Description                                          |
+| ---------------------------- | ---------------------------------------------------- |
+| `npm run dev`                | Start the shared Vite/SvelteKit and Socket.IO server |
+| `npm run build`              | Create a production build                            |
+| `npm run preview`            | Preview the production build                         |
+| `npm run start`              | Start the built app with SvelteKit and Socket.IO     |
+| `npm run check`              | Run Svelte and TypeScript checks                     |
+| `npm run lint`               | Check formatting and lint rules                      |
+| `npm run format`             | Format the repository with Prettier                  |
+| `npm run test:unit -- --run` | Run unit tests once                                  |
+| `npm run test:e2e`           | Install Playwright and run browser tests             |
+| `npm test`                   | Run unit and end-to-end test suites                  |
+| `npm run db:push`            | Push the current schema to PostgreSQL                |
+| `npm run db:generate`        | Generate Drizzle migrations                          |
+| `npm run db:migrate`         | Apply Drizzle migrations                             |
+| `npm run db:studio`          | Open Drizzle Studio                                  |
+| `npm run auth:schema`        | Regenerate the Better Auth database schema           |
 
 ## Main Routes
 
@@ -291,8 +320,14 @@ src/
       messages.ts         Message, reaction, and cursor logic
       profiles.ts         Profile and contact logic
       db/                 Drizzle database and schemas
+      socket/             Socket.IO, room, presence, typing, and sync logic
+  client/
+    socket.ts             Browser Socket.IO singleton
 drizzle/
   migrations and metadata
+server/
+  dev.ts                  Shared Vite/SvelteKit and Socket.IO development server
+  prod.ts                 Shared production Node and Socket.IO server
 static/
   public static assets
 test-results/
@@ -301,9 +336,10 @@ test-results/
 
 ## Current Limitations
 
-- Live real-time delivery and typing/presence updates are not implemented.
-- `user_presence` stores an offline default and status preference separately;
-  it is not yet updated from active WebSocket or network state.
+- Presence is single-instance in memory; horizontal scaling requires a
+  Redis-backed presence implementation and Socket.IO adapter.
+- Database integration tests require an explicitly configured
+  `TEST_DATABASE_URL`; the existing suite is intentionally skipped without one.
 - No public deployment or live demo URL is currently documented.
 - Screenshots and a product demo are not included in this repository yet.
 

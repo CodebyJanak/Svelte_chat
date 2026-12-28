@@ -6,10 +6,12 @@
 	},
 	"include": [
 		"src",
+		"server",
 		"vite.config.ts",
 		"prettier.config.js",
 		"eslint.config.js",
 		"playwright.config.ts",
 		"drizzle.config.ts"
-	]
+	],
+	"exclude": ["build", "node_modules", ".svelte-kit", "test-results"]
 }
