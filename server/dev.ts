@@ -21,7 +21,7 @@ const httpServer = http.createServer((request, response) => {
 });
 
 initializeSocketServer(httpServer, {
-	serverOrigin: `http://127.0.0.1:${port}`,
+	authOrigin: origin,
 	allowedOrigins: [origin]
 });
 

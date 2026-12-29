@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import { db } from './db/index.ts';
-import { conversationMembers, messages, messageReactions, userProfiles } from './db/schema.ts';
+import {
+	conversationMembers,
+	conversations,
+	messages,
+	messageReactions,
+	userProfiles
+} from './db/schema.ts';
 import { requireConversationMember } from './conversations.ts';
 
 export const sendMessageSchema = z.object({
@@ -64,12 +70,19 @@ export async function sendMessage(
 				messageType: 'TEXT'
 			})
 			.returning();
-		await tx.execute(
-			sql`update ${conversationMembers} set ${conversationMembers.lastReadAt} = ${now} where ${conversationMembers.conversationId} = ${conversationId} and ${conversationMembers.userId} = ${senderId}`
-		);
-		await tx.execute(
-			sql`update conversations set last_message_at = ${now}, updated_at = ${now} where id = ${conversationId}`
-		);
+		await tx
+			.update(conversationMembers)
+			.set({ lastReadAt: now })
+			.where(
+				and(
+					eq(conversationMembers.conversationId, conversationId),
+					eq(conversationMembers.userId, senderId)
+				)
+			);
+		await tx
+			.update(conversations)
+			.set({ lastMessageAt: now, updatedAt: now })
+			.where(eq(conversations.id, conversationId));
 		return message;
 	});
 }
@@ -177,7 +190,7 @@ export async function getMessagesAfter(
 			and(
 				eq(messages.conversationId, conversationId),
 				or(
-					sql`${messages.createdAt} > ${afterCreatedAt}`,
+					gt(messages.createdAt, afterCreatedAt),
 					and(eq(messages.createdAt, afterCreatedAt), sql`${messages.id} > ${afterId}`)
 				)
 			)

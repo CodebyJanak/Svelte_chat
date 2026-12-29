@@ -63,7 +63,7 @@ type SocketUser = { id: string; name?: string };
 
 export type SocketServerOptions = {
 	allowedOrigins: string[];
-	serverOrigin: string;
+	authOrigin: string;
 };
 
 function cookieHeaders(headers: IncomingHttpHeaders): Headers {
@@ -75,8 +75,8 @@ function cookieHeaders(headers: IncomingHttpHeaders): Headers {
 	return result;
 }
 
-async function authenticateSocket(headers: IncomingHttpHeaders, serverOrigin: string) {
-	const response = await fetch(`${serverOrigin}/api/auth/get-session`, {
+async function authenticateSocket(headers: IncomingHttpHeaders, authOrigin: string) {
+	const response = await fetch(`${authOrigin}/api/auth/get-session`, {
 		headers: cookieHeaders(headers),
 		cache: 'no-store'
 	});
@@ -135,7 +135,7 @@ export function initializeSocketServer(httpServer: HttpServer, options: SocketSe
 	const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	io.use((socket, next) => {
-		void authenticateSocket(socket.handshake.headers, options.serverOrigin)
+		void authenticateSocket(socket.handshake.headers, options.authOrigin)
 			.then((user) => {
 				if (!user) return next(new Error('Authentication required.'));
 				socket.data.user = user;

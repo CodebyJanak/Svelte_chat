@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, or, sql } from 'drizzle-orm';
 import { db } from './db/index.ts';
 import {
 	conversationMembers,
@@ -187,7 +187,7 @@ export async function listConversations(userId: string, limit = 30, offset = 0) 
 					and(
 						eq(messages.conversationId, conversation.id),
 						sql`${messages.senderId} <> ${userId}`,
-						member.lastReadAt ? sql`${messages.createdAt} > ${member.lastReadAt}` : sql`true`
+						member.lastReadAt ? gt(messages.createdAt, member.lastReadAt) : sql`true`
 					)
 				);
 

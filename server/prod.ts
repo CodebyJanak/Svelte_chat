@@ -28,7 +28,7 @@ const allowedOrigins = (process.env.SOCKET_ALLOWED_ORIGINS ?? origin)
 	.filter(Boolean);
 
 const io = initializeSocketServer(httpServer, {
-	serverOrigin: `http://127.0.0.1:${port}`,
+	authOrigin: origin,
 	allowedOrigins
 });
 
