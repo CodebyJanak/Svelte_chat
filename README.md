@@ -212,6 +212,14 @@ The repository also includes migration
 [`drizzle/0001_phase3.sql`](drizzle/0001_phase3.sql) for the Phase 3 messaging
 schema.
 
+Phase 5 adds workspaces and channels through
+[`drizzle/0002_phase5_workspaces_channels.sql`](drizzle/0002_phase5_workspaces_channels.sql).
+Workspaces have OWNER, ADMIN, and MEMBER roles. Channels reuse existing
+conversation and message records: public channels require workspace membership
+and channel membership, while private channels require explicit channel
+membership. Socket.IO authorization rechecks channel membership before
+subscribing to or publishing channel conversation events.
+
 To stop the database:
 
 ```bash

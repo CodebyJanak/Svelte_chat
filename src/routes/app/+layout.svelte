@@ -14,6 +14,7 @@
 				aria-label="Application navigation"
 			>
 				<a class="hover:text-white" href={resolve('/app/messages')}>Messages</a>
+				<a class="hover:text-white" href={resolve('/app/workspaces')}>Workspaces</a>
 				<a class="hover:text-white" href={resolve('/app/discover')}>Discover</a>
 				<a class="hover:text-white" href={resolve('/app/friends')}>Friends</a>
 				<a class="hover:text-white" href={resolve('/app/friends/requests')}>Requests</a>

@@ -1,5 +1,15 @@
 export * from './auth.schema';
-import { index, pgEnum, pgTable, text, timestamp, boolean, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+	index,
+	pgEnum,
+	pgTable,
+	text,
+	timestamp,
+	boolean,
+	integer,
+	uniqueIndex,
+	type AnyPgColumn
+} from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { user } from './auth.schema';
 
@@ -17,13 +27,22 @@ export const contactRequestStatus = pgEnum('contact_request_status', [
 	'cancelled'
 ]);
 
-export const conversationType = pgEnum('conversation_type', ['DIRECT', 'GROUP']);
+export const conversationType = pgEnum('conversation_type', ['DIRECT', 'GROUP', 'CHANNEL']);
 export const conversationMemberRole = pgEnum('conversation_member_role', [
 	'OWNER',
 	'ADMIN',
 	'MEMBER'
 ]);
 export const messageType = pgEnum('message_type', ['TEXT', 'SYSTEM']);
+
+export const workspaceRole = pgEnum('workspace_role', ['OWNER', 'ADMIN', 'MEMBER']);
+export const workspaceInvitationStatus = pgEnum('workspace_invitation_status', [
+	'PENDING',
+	'ACCEPTED',
+	'REVOKED',
+	'EXPIRED'
+]);
+export const channelType = pgEnum('channel_type', ['PUBLIC', 'PRIVATE']);
 
 export const userProfiles = pgTable(
 	'user_profiles',
@@ -122,6 +141,73 @@ export const userPresence = pgTable('user_presence', {
 		.notNull()
 });
 
+export const workspaces = pgTable(
+	'workspaces',
+	{
+		id: text('id').primaryKey(),
+		name: text('name').notNull(),
+		slug: text('slug').notNull().unique(),
+		description: text('description').notNull().default(''),
+		avatarUrl: text('avatar_url'),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [
+		uniqueIndex('workspaces_slug_lower_idx').on(sql`lower(${table.slug})`),
+		index('workspaces_owner_idx').on(table.ownerId)
+	]
+);
+
+export const workspaceMembers = pgTable(
+	'workspace_members',
+	{
+		id: text('id').primaryKey(),
+		workspaceId: text('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		role: workspaceRole('role').notNull().default('MEMBER'),
+		joinedAt: timestamp('joined_at').defaultNow().notNull(),
+		invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' })
+	},
+	(table) => [
+		uniqueIndex('workspace_members_pair_unique').on(table.workspaceId, table.userId),
+		index('workspace_members_user_idx').on(table.userId)
+	]
+);
+
+export const workspaceInvitations = pgTable(
+	'workspace_invitations',
+	{
+		id: text('id').primaryKey(),
+		workspaceId: text('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		invitedBy: text('invited_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		invitedUserId: text('invited_user_id').references(() => user.id, { onDelete: 'cascade' }),
+		invitationTokenHash: text('invitation_token_hash').notNull().unique(),
+		invitedEmail: text('invited_email'),
+		status: workspaceInvitationStatus('status').notNull().default('PENDING'),
+		expiresAt: timestamp('expires_at').notNull(),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		acceptedAt: timestamp('accepted_at')
+	},
+	(table) => [
+		index('workspace_invitations_workspace_status_idx').on(table.workspaceId, table.status),
+		index('workspace_invitations_user_status_idx').on(table.invitedUserId, table.status)
+	]
+);
+
 export const conversations = pgTable(
 	'conversations',
 	{
@@ -171,6 +257,60 @@ export const conversationMembers = pgTable(
 	]
 );
 
+export const channels = pgTable(
+	'channels',
+	{
+		id: text('id').primaryKey(),
+		workspaceId: text('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		conversationId: text('conversation_id')
+			.notNull()
+			.unique()
+			.references(() => conversations.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		type: channelType('type').notNull().default('PUBLIC'),
+		position: integer('position').notNull().default(0),
+		createdBy: text('created_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [
+		uniqueIndex('channels_workspace_name_lower_idx').on(
+			table.workspaceId,
+			sql`lower(${table.name})`
+		),
+		index('channels_workspace_position_idx').on(table.workspaceId, table.position)
+	]
+);
+
+export const channelMembers = pgTable(
+	'channel_members',
+	{
+		id: text('id').primaryKey(),
+		channelId: text('channel_id')
+			.notNull()
+			.references(() => channels.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		addedBy: text('added_by')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		joinedAt: timestamp('joined_at').defaultNow().notNull()
+	},
+	(table) => [
+		uniqueIndex('channel_members_pair_unique').on(table.channelId, table.userId),
+		index('channel_members_user_idx').on(table.userId)
+	]
+);
+
 export const messages = pgTable(
 	'messages',
 	{
@@ -183,7 +323,9 @@ export const messages = pgTable(
 			.references(() => user.id, { onDelete: 'restrict' }),
 		content: text('content').notNull(),
 		messageType: messageType('message_type').notNull().default('TEXT'),
-		replyToMessageId: text('reply_to_message_id'),
+		replyToMessageId: text('reply_to_message_id').references((): AnyPgColumn => messages.id, {
+			onDelete: 'set null'
+		}),
 		editedAt: timestamp('edited_at'),
 		deletedAt: timestamp('deleted_at'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),

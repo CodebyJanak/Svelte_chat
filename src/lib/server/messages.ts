@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { db } from './db/index.ts';
 import {
 	conversationMembers,
@@ -190,8 +190,11 @@ export async function getMessagesAfter(
 			and(
 				eq(messages.conversationId, conversationId),
 				or(
-					gt(messages.createdAt, afterCreatedAt),
-					and(eq(messages.createdAt, afterCreatedAt), sql`${messages.id} > ${afterId}`)
+					sql`${messages.createdAt} > ${afterCreatedAt.toISOString()}::timestamp`,
+					and(
+						sql`${messages.createdAt} = ${afterCreatedAt.toISOString()}::timestamp`,
+						sql`${messages.id} > ${afterId}`
+					)
 				)
 			)
 		)

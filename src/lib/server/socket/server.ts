@@ -8,6 +8,7 @@ import { db } from '../db/index.ts';
 import {
 	conversationMembers,
 	conversations,
+	channels,
 	messages,
 	userBlocks,
 	userPresence,
@@ -25,6 +26,7 @@ import {
 } from '../messages.ts';
 import { InMemoryPresenceStore, type PresenceStatus } from './presence.ts';
 import { removeSocketServer, setSocketServer } from './registry.ts';
+import { requireChannelAccess } from '../workspaces.ts';
 
 const roomFor = (conversationId: string) => `conversation:${conversationId}`;
 
@@ -92,6 +94,14 @@ async function conversationIsAllowed(conversationId: string, userId: string) {
 		where: eq(conversations.id, conversationId)
 	});
 	if (!conversation) throw new Error('Conversation not found.');
+	if (conversation.type === 'CHANNEL') {
+		const channel = await db.query.channels.findFirst({
+			where: eq(channels.conversationId, conversationId)
+		});
+		if (!channel) throw new Error('Channel not found.');
+		await requireChannelAccess(channel.id, userId);
+		return;
+	}
 	if (conversation.type !== 'DIRECT') return;
 	const members = await db
 		.select({ userId: conversationMembers.userId })
