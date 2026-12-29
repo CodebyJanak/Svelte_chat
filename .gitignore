@@ -19,6 +19,14 @@ Thumbs.db
 !.env.example
 !.env.test
 
+# Local application data
+data
+*.db
+*.sqlite
+*.sqlite3
+*.sql.gz
+*.dump
+
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
