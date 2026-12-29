@@ -58,7 +58,7 @@ export async function sendMessage(
 			.from(conversationMembers)
 			.where(eq(conversationMembers.conversationId, conversationId));
 		for (const member of members) {
-			if (member.userId !== senderId && await isBlocked(senderId, member.userId)) {
+			if (member.userId !== senderId && (await isBlocked(senderId, member.userId))) {
 				throw new Error('Conversation is not allowed.');
 			}
 		}
@@ -234,7 +234,9 @@ export async function getMessagesAfter(
 		.limit(safeLimit);
 
 	const reversed = rows.reverse();
-	const attachmentsByMessage = await getMessageAttachments(reversed.map(({ message }) => message.id));
+	const attachmentsByMessage = await getMessageAttachments(
+		reversed.map(({ message }) => message.id)
+	);
 	return reversed.map(({ message, sender }) => ({
 		...message,
 		content: message.deletedAt ? 'Message deleted' : message.content,
@@ -300,8 +302,11 @@ export async function deleteMessage(messageId: string, actorId: string) {
 		.set({ status: 'DELETED', updatedAt: new Date() })
 		.where(eq(messageAttachments.messageId, messageId));
 	await Promise.all(
-		attachments.map((attachment) =>
-			getObjectStorage().delete(attachment.storageKey).catch(() => undefined)
+		attachments.map(
+			(attachment) =>
+				getObjectStorage()
+					?.delete(attachment.storageKey)
+					.catch(() => undefined) ?? Promise.resolve()
 		)
 	);
 	return deleted;

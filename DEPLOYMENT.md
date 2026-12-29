@@ -7,8 +7,7 @@ deployment exists.
 ## 1. Choose the service
 
 Use a service that keeps a Node.js process running and supports WebSockets,
-HTTPS, environment variables, persistent managed PostgreSQL, and S3-compatible
-object storage.
+HTTPS, environment variables, and persistent managed PostgreSQL.
 
 The application must remain a single Node.js process. Do not deploy SvelteKit
 and Socket.IO as separate serverless functions.
@@ -74,12 +73,7 @@ PORT="<provider-assigned-port>"
 BETTER_AUTH_SECRET="<generated-32-byte-secret>"
 ALLOWED_APP_ORIGINS="https://<provider-generated-domain>"
 SOCKET_ALLOWED_ORIGINS="https://<provider-generated-domain>"
-STORAGE_PROVIDER="s3"
-S3_BUCKET="<bucket-name>"
-S3_REGION="<region>"
-S3_ENDPOINT="https://<s3-compatible-endpoint>"
-S3_ACCESS_KEY_ID="<server-side-access-key-id>"
-S3_SECRET_ACCESS_KEY="<server-side-secret-access-key>"
+STORAGE_PROVIDER="disabled"
 ATTACHMENT_MAX_BYTES="26214400"
 ```
 
@@ -93,20 +87,20 @@ Generate `BETTER_AUTH_SECRET` locally:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-## 5. Configure object storage
+## 5. File attachments
 
-Provision a private bucket or equivalent S3-compatible object container.
+For this Render deployment, no object-storage service is configured:
 
-- Keep the bucket private.
-- Create server-only credentials with read/write access limited to the bucket.
-- Set `STORAGE_PROVIDER=s3`.
-- Set `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`,
-  `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`.
-- Do not expose object-storage credentials to browser code.
+```dotenv
+STORAGE_PROVIDER="disabled"
+```
 
-The application authorizes attachment access before generating a short-lived
-download URL. Storage configuration has not been verified until real credentials
-and connectivity are tested.
+Do not set Render filesystem storage for uploads. The application does not use
+the Render filesystem as persistent storage in production. Upload controls are
+hidden and upload/download operations are disabled with clear responses.
+
+S3 or R2 credentials are intentionally not required. Database migrations do not
+create or remove object-storage infrastructure.
 
 ## 6. Configure HTTPS and WebSockets
 
@@ -191,7 +185,7 @@ Requires the developer:
 - Managed PostgreSQL credentials.
 - Better Auth secret.
 - Public HTTPS domain.
-- S3-compatible bucket and credentials.
+- No object-storage credentials are required for this deployment.
 
 Not claimed until verified:
 

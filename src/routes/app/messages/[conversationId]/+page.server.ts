@@ -18,7 +18,7 @@ import {
 	deleteAttachment,
 	uploadAttachment
 } from '#lib/server/attachments.ts';
-import { getObjectStorage } from '#lib/server/storage.ts';
+import { ATTACHMENTS_DISABLED_MESSAGE, isAttachmentStorageEnabled } from '#lib/server/storage.ts';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!locals.user) redirect(302, '/auth/login');
@@ -35,7 +35,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		url.searchParams.get('cursor') ?? undefined
 	);
 	await markConversationRead(params.conversationId, locals.user.id);
-	return { conversation, members, member, history };
+	return {
+		conversation,
+		members,
+		member,
+		history,
+		attachmentsEnabled: isAttachmentStorageEnabled()
+	};
 };
 
 export const actions: Actions = {
@@ -48,11 +54,11 @@ export const actions: Actions = {
 			.getAll('attachments')
 			.filter((value): value is File => value instanceof File && value.size > 0);
 		try {
+			if (files.length > 0 && !isAttachmentStorageEnabled()) {
+				throw new Error(ATTACHMENTS_DISABLED_MESSAGE);
+			}
 			if (files.length > 5) throw new Error('A message can include up to 5 attachments.');
-			if (
-				(typeof content !== 'string' || content.trim().length === 0) &&
-				files.length === 0
-			)
+			if ((typeof content !== 'string' || content.trim().length === 0) && files.length === 0)
 				throw new Error('Write a message or choose a file.');
 			if (files.length > 0 && !checkUploadRateLimit(locals.user.id))
 				throw new Error('Upload rate limit exceeded. Try again later.');
@@ -62,12 +68,7 @@ export const actions: Actions = {
 					typeof replyToMessageId === 'string' && replyToMessageId ? replyToMessageId : undefined
 			});
 			for (const file of files) {
-				await uploadAttachment(
-					params.conversationId,
-					message.id,
-					locals.user.id,
-					file
-				);
+				await uploadAttachment(params.conversationId, message.id, locals.user.id, file);
 			}
 		} catch (error) {
 			return fail(400, {

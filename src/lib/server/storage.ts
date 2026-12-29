@@ -95,21 +95,26 @@ class S3ObjectStorage implements ObjectStorage {
 
 let storage: ObjectStorage | null = null;
 
-export function getObjectStorage(): ObjectStorage {
+export const ATTACHMENTS_DISABLED_MESSAGE = 'File attachments are disabled on this deployment.';
+
+export function isAttachmentStorageEnabled(): boolean {
+	return getObjectStorage() !== null;
+}
+
+export function getObjectStorage(): ObjectStorage | null {
 	if (storage) return storage;
-	if (process.env.STORAGE_PROVIDER === 's3') {
+	const provider = process.env.STORAGE_PROVIDER?.trim().toLowerCase();
+	if (provider === 's3') {
 		const bucket = process.env.S3_BUCKET;
-		if (!bucket) throw new Error('S3_BUCKET is required when STORAGE_PROVIDER=s3.');
-		storage = new S3ObjectStorage(
-			bucket,
-			process.env.S3_ENDPOINT,
-			process.env.S3_REGION ?? 'auto'
-		);
-	} else {
+		if (!bucket) return null;
+		storage = new S3ObjectStorage(bucket, process.env.S3_ENDPOINT, process.env.S3_REGION ?? 'auto');
+		return storage;
+	}
+	if (provider === 'local' && process.env.NODE_ENV !== 'production') {
 		storage = new LocalObjectStorage(
 			process.env.LOCAL_STORAGE_DIR ?? join(process.cwd(), 'data', 'uploads')
 		);
+		return storage;
 	}
-	return storage;
+	return null;
 }
-

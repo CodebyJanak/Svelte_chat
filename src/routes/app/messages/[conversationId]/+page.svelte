@@ -58,7 +58,9 @@
 
 	function handleSend(event: SubmitEvent) {
 		const formElement = event.currentTarget as HTMLFormElement;
-		const attachmentInput = formElement.elements.namedItem('attachments') as HTMLInputElement | null;
+		const attachmentInput = formElement.elements.namedItem(
+			'attachments'
+		) as HTMLInputElement | null;
 		if (attachmentInput?.files?.length) return;
 		event.preventDefault();
 		const content = messageDraft.trim();
@@ -301,7 +303,9 @@
 						{#if item.attachments?.length}
 							<div class="mt-3 space-y-2">
 								{#each item.attachments as attachment (attachment.id)}
-									<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950 px-3 py-2">
+									<div
+										class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950 px-3 py-2"
+									>
 										<div class="min-w-0">
 											<p class="truncate text-sm font-medium">{attachment.originalFileName}</p>
 											<p class="text-xs text-slate-500">
@@ -309,13 +313,19 @@
 											</p>
 										</div>
 										<div class="flex gap-3 text-xs">
-											<a
-												href={resolve('/app/attachments/[attachmentId]', { attachmentId: attachment.id })}
-												class="text-indigo-400"
-											>
-												Download
-											</a>
-											{#if attachment.status === 'UPLOADED' && (item.sender.id === data.member.userId || data.member.role !== 'MEMBER')}
+											{#if data.attachmentsEnabled}
+												<a
+													href={resolve('/app/attachments/[attachmentId]', {
+														attachmentId: attachment.id
+													})}
+													class="text-indigo-400"
+												>
+													Download
+												</a>
+											{:else}
+												<span class="text-slate-500">Unavailable</span>
+											{/if}
+											{#if data.attachmentsEnabled && attachment.status === 'UPLOADED' && (item.sender.id === data.member.userId || data.member.role !== 'MEMBER')}
 												<form method="post" action="?/attachmentDelete">
 													<input type="hidden" name="attachmentId" value={attachment.id} />
 													<button type="submit" class="text-red-400">Remove</button>
@@ -405,7 +415,13 @@
 	{#if typingLabel()}
 		<p class="border-t border-white/10 pt-3 text-sm text-slate-400">{typingLabel()}</p>
 	{/if}
-	<form method="post" action="?/send" enctype="multipart/form-data" onsubmit={handleSend} class="border-t border-white/10 py-4">
+	<form
+		method="post"
+		action="?/send"
+		enctype="multipart/form-data"
+		onsubmit={handleSend}
+		class="border-t border-white/10 py-4"
+	>
 		{#if replyTo}<div class="mb-2 flex items-center justify-between text-xs text-slate-400">
 				<span>Reply attached</span><button type="button" onclick={() => (replyTo = null)}>
 					Cancel
@@ -426,10 +442,14 @@
 				Send
 			</button>
 		</div>
-		<label class="mt-2 block text-xs text-slate-400">
-			Attachments (up to 5)
-			<input name="attachments" type="file" multiple class="mt-1 block text-sm text-slate-300" />
-		</label>
+		{#if data.attachmentsEnabled}
+			<label class="mt-2 block text-xs text-slate-400">
+				Attachments (up to 5)
+				<input name="attachments" type="file" multiple class="mt-1 block text-sm text-slate-300" />
+			</label>
+		{:else}
+			<p class="mt-2 text-xs text-slate-500">File attachments are disabled on this deployment.</p>
+		{/if}
 		{#if form?.message}<p role="alert" class="mt-2 text-sm text-red-400">{form.message}</p>{/if}
 		{#if sendError}<p role="alert" class="mt-2 text-sm text-red-400">{sendError}</p>{/if}
 	</form>

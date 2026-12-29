@@ -14,7 +14,7 @@ Repository: [CodebyJanak/Svelte_chat](https://github.com/CodebyJanak/Svelte_chat
 - Direct and group conversations with replies, reactions, edits, and soft deletion.
 - Real-time messages, typing indicators, read receipts, presence, and notifications.
 - Workspaces, public/private channels, and workspace/channel authorization.
-- Private file attachments with local or S3-compatible object storage.
+- Optional private file attachments with a development-only local provider.
 - Cursor-based message history and protected conversation routes.
 
 The repository does not include a public deployment or live URL.
@@ -93,7 +93,7 @@ BETTER_AUTH_SECRET=""
 ALLOWED_APP_ORIGINS="http://localhost:5173"
 SOCKET_ALLOWED_ORIGINS="http://localhost:5173"
 
-STORAGE_PROVIDER="local"
+STORAGE_PROVIDER="disabled"
 LOCAL_STORAGE_DIR="./data/uploads"
 ATTACHMENT_MAX_BYTES="26214400"
 
@@ -115,7 +115,7 @@ TEST_DATABASE_URL=""
 | `BETTER_AUTH_SECRET`     | High-entropy authentication signing secret.                                     |
 | `ALLOWED_APP_ORIGINS`    | Comma-separated trusted application origins.                                    |
 | `SOCKET_ALLOWED_ORIGINS` | Comma-separated Socket.IO CORS origins; `ALLOWED_APP_ORIGINS` takes precedence. |
-| `STORAGE_PROVIDER`       | `local` for development or `s3` for S3-compatible production storage.           |
+| `STORAGE_PROVIDER`       | `disabled` for Render deployments, `local` only for development, or `s3`.       |
 | `LOCAL_STORAGE_DIR`      | Local attachment directory; not suitable as persistent production storage.      |
 | `ATTACHMENT_MAX_BYTES`   | Maximum attachment size in bytes.                                               |
 | `S3_BUCKET`              | S3-compatible bucket name. Required for S3 storage.                             |
@@ -173,14 +173,18 @@ docker compose down -v
 
 ## File Storage
 
-Development storage defaults to `data/uploads` and is private to the application.
-It is not durable or shared across instances, so production must use S3-compatible
-object storage or another externally persistent provider.
+For Render deployments, set `STORAGE_PROVIDER=disabled`. No S3 credentials,
+Cloudflare R2 configuration, or paid object-storage service is required.
+Upload controls are hidden and upload/download operations return a clear disabled
+response.
 
-Set `STORAGE_PROVIDER=s3` and provide `S3_BUCKET`, `S3_REGION`,
-`S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. Attachment
-authorization is completed in the application before a download URL or local
-object is returned. Storage credentials remain server-side.
+Development storage can use `STORAGE_PROVIDER=local` and `LOCAL_STORAGE_DIR`.
+Local storage is deliberately rejected in `NODE_ENV=production`; Render's
+temporary filesystem is never used as persistent production storage.
+
+S3-compatible storage remains available only as an explicit optional
+configuration for deployments that choose to provide it. Set `STORAGE_PROVIDER=s3`
+and the S3 variables only if a separate provider is intentionally configured.
 
 ## Development Commands
 
@@ -219,7 +223,7 @@ Before deployment:
 2. Set `DATABASE_URL`, `ORIGIN`, `BETTER_AUTH_SECRET`,
    `ALLOWED_APP_ORIGINS`, `SOCKET_ALLOWED_ORIGINS`, and `PORT`.
 3. Set `NODE_ENV=production`.
-4. Provision S3-compatible storage and set the server-side storage variables.
+4. Set `STORAGE_PROVIDER=disabled`; no object-storage provider is required.
 5. Migrate only a new database or an explicitly verified existing database.
 6. Configure the provider to terminate HTTPS and route public WebSocket traffic
    to the same application instance.

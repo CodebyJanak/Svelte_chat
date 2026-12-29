@@ -11,25 +11,29 @@ import {
 } from './db/schema.ts';
 import { isBlocked, requireConversationMember } from './conversations.ts';
 import { requireChannelAccess } from './workspaces.ts';
-import { getObjectStorage } from './storage.ts';
+import {
+	ATTACHMENTS_DISABLED_MESSAGE,
+	getObjectStorage,
+	isAttachmentStorageEnabled
+} from './storage.ts';
 
 export const DEFAULT_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
 
 export function getAttachmentMaxBytes() {
 	const configured = Number(process.env.ATTACHMENT_MAX_BYTES);
-	return Number.isFinite(configured) && configured > 0
-		? configured
-		: DEFAULT_ATTACHMENT_MAX_BYTES;
+	return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_ATTACHMENT_MAX_BYTES;
 }
 
 export function safeOriginalFileName(fileName: string) {
 	const baseName = fileName.replace(/^.*[\\/]/, '');
-	return baseName
-		.normalize('NFKC')
-		.replace(/[^\w.-]+/g, '_')
-		.replace(/^\.+/, '')
-		.replace(/[/\\]/g, '_')
-		.slice(0, 255) || 'attachment';
+	return (
+		baseName
+			.normalize('NFKC')
+			.replace(/[^\w.-]+/g, '_')
+			.replace(/^\.+/, '')
+			.replace(/[/\\]/g, '_')
+			.slice(0, 255) || 'attachment'
+	);
 }
 
 const allowedTypes = new Map<string, string[]>([
@@ -46,7 +50,9 @@ const allowedTypes = new Map<string, string[]>([
 export async function validateAttachment(file: File) {
 	const maxBytes = getAttachmentMaxBytes();
 	if (!file.size || file.size > maxBytes) {
-		throw new Error(`File size must be between 1 byte and ${Math.floor(maxBytes / 1024 / 1024)} MB.`);
+		throw new Error(
+			`File size must be between 1 byte and ${Math.floor(maxBytes / 1024 / 1024)} MB.`
+		);
 	}
 	const name = safeOriginalFileName(file.name).toLowerCase();
 	const ext = extname(name).slice(1);
@@ -54,16 +60,25 @@ export async function validateAttachment(file: File) {
 		throw new Error('File type or extension is not allowed.');
 	}
 	const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-	if (file.type === 'image/jpeg' && !(header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff)) {
+	if (
+		file.type === 'image/jpeg' &&
+		!(header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff)
+	) {
 		throw new Error('The uploaded JPEG file could not be verified.');
 	}
-	if (file.type === 'image/png' && !header.every((value, index) => value === [137,80,78,71,13,10,26,10][index])) {
+	if (
+		file.type === 'image/png' &&
+		!header.every((value, index) => value === [137, 80, 78, 71, 13, 10, 26, 10][index])
+	) {
 		throw new Error('The uploaded PNG file could not be verified.');
 	}
 	if (file.type === 'image/webp' && String.fromCharCode(...header.slice(0, 4)) !== 'RIFF') {
 		throw new Error('The uploaded WebP file could not be verified.');
 	}
-	if (file.type === 'image/gif' && !['GIF87a', 'GIF89a'].includes(String.fromCharCode(...header.slice(0, 6)))) {
+	if (
+		file.type === 'image/gif' &&
+		!['GIF87a', 'GIF89a'].includes(String.fromCharCode(...header.slice(0, 6)))
+	) {
 		throw new Error('The uploaded GIF file could not be verified.');
 	}
 	if (file.type === 'application/pdf' && String.fromCharCode(...header.slice(0, 5)) !== '%PDF-') {
@@ -96,11 +111,14 @@ export async function uploadAttachment(
 	file: File
 ) {
 	await requireConversationMember(conversationId, uploaderId);
+	if (!isAttachmentStorageEnabled()) {
+		throw new Error(ATTACHMENTS_DISABLED_MESSAGE);
+	}
 	const validated = await validateAttachment(file);
 	const id = randomUUID();
 	const ext = validated.ext ? `.${validated.ext}` : '';
 	const storageKey = `attachments/${randomUUID()}/${id}${ext}`;
-	const [attachment] = await db
+	await db
 		.insert(messageAttachments)
 		.values({
 			id,
@@ -114,7 +132,11 @@ export async function uploadAttachment(
 		})
 		.returning();
 	try {
-		await getObjectStorage().put(storageKey, new Uint8Array(await file.arrayBuffer()), validated.mimeType);
+		await getObjectStorage()!.put(
+			storageKey,
+			new Uint8Array(await file.arrayBuffer()),
+			validated.mimeType
+		);
 		const [uploaded] = await db
 			.update(messageAttachments)
 			.set({ status: 'UPLOADED', updatedAt: new Date() })
@@ -126,7 +148,9 @@ export async function uploadAttachment(
 			.update(messageAttachments)
 			.set({ status: 'FAILED', updatedAt: new Date() })
 			.where(eq(messageAttachments.id, id));
-		await getObjectStorage().delete(storageKey).catch(() => undefined);
+		await getObjectStorage()
+			?.delete(storageKey)
+			.catch(() => undefined);
 		throw error;
 	}
 }
@@ -149,7 +173,9 @@ export async function requireAttachmentAccess(attachmentId: string, userId: stri
 		where: eq(messageAttachments.id, attachmentId)
 	});
 	if (!attachment || attachment.status !== 'UPLOADED') throw new Error('Attachment not found.');
-	const message = await db.query.messages.findFirst({ where: eq(messages.id, attachment.messageId) });
+	const message = await db.query.messages.findFirst({
+		where: eq(messages.id, attachment.messageId)
+	});
 	if (!message || message.deletedAt) throw new Error('Attachment not found.');
 	await requireConversationMember(message.conversationId, userId);
 	const conversation = await db.query.conversations.findFirst({
@@ -161,7 +187,7 @@ export async function requireAttachmentAccess(attachmentId: string, userId: stri
 			.from(conversationMembers)
 			.where(eq(conversationMembers.conversationId, message.conversationId));
 		for (const member of members) {
-			if (member.userId !== userId && await isBlocked(userId, member.userId)) {
+			if (member.userId !== userId && (await isBlocked(userId, member.userId))) {
 				throw new Error('Attachment not found or access denied.');
 			}
 		}
@@ -173,10 +199,7 @@ export async function requireAttachmentAccess(attachmentId: string, userId: stri
 	return { attachment, message, conversation };
 }
 
-export async function deleteAttachment(
-	attachmentId: string,
-	actorId: string
-) {
+export async function deleteAttachment(attachmentId: string, actorId: string) {
 	const { attachment, message } = await requireAttachmentAccess(attachmentId, actorId);
 	const member = await requireConversationMember(message.conversationId, actorId);
 	if (attachment.uploaderId !== actorId && member.role === 'MEMBER') {
@@ -186,5 +209,5 @@ export async function deleteAttachment(
 		.update(messageAttachments)
 		.set({ status: 'DELETED', updatedAt: new Date() })
 		.where(eq(messageAttachments.id, attachmentId));
-	await getObjectStorage().delete(attachment.storageKey);
+	await getObjectStorage()?.delete(attachment.storageKey);
 }
