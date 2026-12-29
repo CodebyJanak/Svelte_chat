@@ -7,9 +7,13 @@ import {
 	conversations,
 	messages,
 	messageReactions,
+	messageAttachments,
 	userProfiles
 } from './db/schema.ts';
-import { requireConversationMember } from './conversations.ts';
+import { isBlocked, requireConversationMember } from './conversations.ts';
+import { getMessageAttachments } from './attachments.ts';
+import { createMessageNotifications } from './notifications.ts';
+import { getObjectStorage } from './storage.ts';
 
 export const sendMessageSchema = z.object({
 	content: z.string().trim().min(1).max(4000),
@@ -45,7 +49,24 @@ export async function sendMessage(
 	input: z.infer<typeof sendMessageSchema>
 ) {
 	await requireConversationMember(conversationId, senderId);
-	const parsed = sendMessageSchema.parse(input);
+	const conversation = await db.query.conversations.findFirst({
+		where: eq(conversations.id, conversationId)
+	});
+	if (conversation?.type === 'DIRECT') {
+		const members = await db
+			.select({ userId: conversationMembers.userId })
+			.from(conversationMembers)
+			.where(eq(conversationMembers.conversationId, conversationId));
+		for (const member of members) {
+			if (member.userId !== senderId && await isBlocked(senderId, member.userId)) {
+				throw new Error('Conversation is not allowed.');
+			}
+		}
+	}
+	const parsed =
+		typeof input.content === 'string' && input.content.trim().length === 0
+			? { content: '', replyToMessageId: input.replyToMessageId }
+			: sendMessageSchema.parse(input);
 	if (parsed.replyToMessageId) {
 		const reply = await db.query.messages.findFirst({
 			where: and(
@@ -56,7 +77,7 @@ export async function sendMessage(
 		if (!reply) throw new Error('Reply target is not in this conversation.');
 	}
 
-	return db.transaction(async (tx) => {
+	const message = await db.transaction(async (tx) => {
 		const id = randomUUID();
 		const now = new Date();
 		const [message] = await tx
@@ -85,6 +106,8 @@ export async function sendMessage(
 			.where(eq(conversations.id, conversationId));
 		return message;
 	});
+	await createMessageNotifications(conversationId, message.id, senderId);
+	return message;
 }
 
 export async function getMessages(
@@ -149,6 +172,14 @@ export async function getMessages(
 				.from(messageReactions)
 				.where(eq(messageReactions.messageId, message.id))
 				.groupBy(messageReactions.emoji);
+			const attachments = (await getMessageAttachments([message.id])).map((attachment) => ({
+				id: attachment.id,
+				originalFileName: attachment.originalFileName,
+				mimeType: attachment.mimeType,
+				fileSize: attachment.fileSize,
+				status: attachment.status,
+				createdAt: attachment.createdAt
+			}));
 			return {
 				...message,
 				content: message.deletedAt ? 'Message deleted' : message.content,
@@ -159,7 +190,8 @@ export async function getMessages(
 					avatarUrl: sender.avatarUrl
 				},
 				replyPreview,
-				reactions
+				reactions,
+				attachments
 			};
 		})
 	);
@@ -201,7 +233,9 @@ export async function getMessagesAfter(
 		.orderBy(desc(messages.createdAt), desc(messages.id))
 		.limit(safeLimit);
 
-	return rows.reverse().map(({ message, sender }) => ({
+	const reversed = rows.reverse();
+	const attachmentsByMessage = await getMessageAttachments(reversed.map(({ message }) => message.id));
+	return reversed.map(({ message, sender }) => ({
 		...message,
 		content: message.deletedAt ? 'Message deleted' : message.content,
 		sender: {
@@ -210,7 +244,17 @@ export async function getMessagesAfter(
 			username: sender.username,
 			avatarUrl: sender.avatarUrl
 		},
-		reactions: []
+		reactions: [],
+		attachments: attachmentsByMessage
+			.filter((attachment) => attachment.messageId === message.id)
+			.map((attachment) => ({
+				id: attachment.id,
+				originalFileName: attachment.originalFileName,
+				mimeType: attachment.mimeType,
+				fileSize: attachment.fileSize,
+				status: attachment.status,
+				createdAt: attachment.createdAt
+			}))
 	}));
 }
 
@@ -245,6 +289,21 @@ export async function deleteMessage(messageId: string, actorId: string) {
 		.set({ deletedAt: new Date() })
 		.where(eq(messages.id, messageId))
 		.returning();
+	const attachments = await db
+		.select()
+		.from(messageAttachments)
+		.where(
+			and(eq(messageAttachments.messageId, messageId), eq(messageAttachments.status, 'UPLOADED'))
+		);
+	await db
+		.update(messageAttachments)
+		.set({ status: 'DELETED', updatedAt: new Date() })
+		.where(eq(messageAttachments.messageId, messageId));
+	await Promise.all(
+		attachments.map((attachment) =>
+			getObjectStorage().delete(attachment.storageKey).catch(() => undefined)
+		)
+	);
 	return deleted;
 }
 

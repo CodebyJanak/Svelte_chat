@@ -6,6 +6,7 @@ import {
 	reactionSchema,
 	sendMessageSchema
 } from './messages';
+import { safeOriginalFileName } from './attachments';
 
 describe('messaging validation', () => {
 	it('rejects empty and oversized message content', () => {
@@ -26,5 +27,10 @@ describe('messaging validation', () => {
 		const cursor = encodeCursor(date, 'message-123');
 		expect(decodeCursor(cursor)).toEqual({ createdAt: date, id: 'message-123' });
 		expect(decodeCursor('not-a-cursor')).toBeNull();
+	});
+
+	it('sanitizes attachment filenames', () => {
+		expect(safeOriginalFileName('../../secret file.pdf')).toBe('secret_file.pdf');
+		expect(safeOriginalFileName('')).toBe('attachment');
 	});
 });

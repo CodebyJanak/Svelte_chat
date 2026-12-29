@@ -187,6 +187,30 @@ SOCKET_ALLOWED_ORIGINS="http://localhost:5173"
 Do not commit a real secret or production credentials. Replace the placeholder
 with a securely generated value before deploying.
 
+### File storage
+
+By default, attachments use private local disk storage under `data/uploads`.
+The directory is not exposed by the static server and all downloads recheck
+authentication and conversation membership.
+
+Set `ATTACHMENT_MAX_BYTES` to configure the maximum upload size. The default is
+25 MB. Supported uploads are JPEG, PNG, WebP, GIF, PDF, plain text, CSV, and ZIP
+files. Stored objects use opaque keys and metadata remains in PostgreSQL.
+
+For S3-compatible object storage, set:
+
+```dotenv
+STORAGE_PROVIDER="s3"
+S3_BUCKET="connectly"
+S3_REGION="auto"
+S3_ENDPOINT="https://storage.example.com"
+S3_ACCESS_KEY_ID=""
+S3_SECRET_ACCESS_KEY=""
+```
+
+Keep S3 credentials server-side. S3 downloads use short-lived signed URLs after
+the application authorization check.
+
 ## Database Setup
 
 Docker Compose creates a PostgreSQL 17 database named `connectly` with

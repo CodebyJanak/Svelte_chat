@@ -38,7 +38,7 @@ export async function getConversation(conversationId: string, userId: string) {
 	});
 }
 
-async function isBlocked(a: string, b: string) {
+export async function isBlocked(a: string, b: string) {
 	return db.query.userBlocks.findFirst({
 		where: or(
 			and(eq(userBlocks.blockerId, a), eq(userBlocks.blockedId, b)),

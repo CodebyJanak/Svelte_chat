@@ -12,6 +12,10 @@ import {
 	workspaceMembers,
 	workspaces
 } from './db/schema.ts';
+import {
+	createWorkspaceInvitationNotification,
+	createWorkspaceMembershipNotification
+} from './notifications.ts';
 
 const nameSchema = z.string().trim().min(2).max(80);
 
@@ -226,11 +230,17 @@ export async function inviteToWorkspace(
 			expiresAt: new Date(Date.now() + parsed.expiresInHours * 60 * 60 * 1000)
 		})
 		.returning();
+	await createWorkspaceInvitationNotification(
+		workspaceId,
+		invitation.id,
+		actorId,
+		parsed.invitedUserId
+	);
 	return { invitation, token: rawToken };
 }
 
 export async function acceptWorkspaceInvitation(invitationId: string, userId: string) {
-	return db.transaction(async (tx) => {
+	const result = await db.transaction(async (tx) => {
 		const invitation = await tx.query.workspaceInvitations.findFirst({
 			where: eq(workspaceInvitations.id, invitationId)
 		});
@@ -260,6 +270,13 @@ export async function acceptWorkspaceInvitation(invitationId: string, userId: st
 			);
 		return invitation;
 	});
+	await createWorkspaceMembershipNotification(
+		result.workspaceId,
+		userId,
+		result.invitedBy,
+		result.id
+	);
+	return result;
 }
 
 export async function revokeWorkspaceInvitation(

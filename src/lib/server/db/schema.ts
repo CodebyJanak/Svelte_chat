@@ -43,6 +43,21 @@ export const workspaceInvitationStatus = pgEnum('workspace_invitation_status', [
 	'EXPIRED'
 ]);
 export const channelType = pgEnum('channel_type', ['PUBLIC', 'PRIVATE']);
+export const attachmentStatus = pgEnum('attachment_status', [
+	'PENDING',
+	'UPLOADED',
+	'FAILED',
+	'DELETED'
+]);
+export const notificationType = pgEnum('notification_type', [
+	'DIRECT_MESSAGE',
+	'GROUP_MESSAGE',
+	'CHANNEL_MESSAGE',
+	'MENTION',
+	'REPLY',
+	'WORKSPACE_INVITATION',
+	'WORKSPACE_MEMBERSHIP'
+]);
 
 export const userProfiles = pgTable(
 	'user_profiles',
@@ -358,4 +373,88 @@ export const messageReactions = pgTable(
 		uniqueIndex('message_reactions_unique').on(table.messageId, table.userId, table.emoji),
 		index('message_reactions_message_idx').on(table.messageId)
 	]
+);
+
+export const messageAttachments = pgTable(
+	'message_attachments',
+	{
+		id: text('id').primaryKey(),
+		messageId: text('message_id')
+			.notNull()
+			.references(() => messages.id, { onDelete: 'cascade' }),
+		uploaderId: text('uploader_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		originalFileName: text('original_file_name').notNull(),
+		storageKey: text('storage_key').notNull().unique(),
+		mimeType: text('mime_type').notNull(),
+		fileSize: integer('file_size').notNull(),
+		status: attachmentStatus('status').notNull().default('PENDING'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [
+		index('message_attachments_message_idx').on(table.messageId),
+		index('message_attachments_uploader_status_idx').on(table.uploaderId, table.status),
+		index('message_attachments_status_idx').on(table.status)
+	]
+);
+
+export const notifications = pgTable(
+	'notifications',
+	{
+		id: text('id').primaryKey(),
+		recipientId: text('recipient_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		actorId: text('actor_id').references(() => user.id, { onDelete: 'cascade' }),
+		type: notificationType('type').notNull(),
+		conversationId: text('conversation_id').references(() => conversations.id, {
+			onDelete: 'cascade'
+		}),
+		messageId: text('message_id').references(() => messages.id, { onDelete: 'cascade' }),
+		workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+		invitationId: text('invitation_id').references(() => workspaceInvitations.id, {
+			onDelete: 'cascade'
+		}),
+		isRead: boolean('is_read').notNull().default(false),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		readAt: timestamp('read_at')
+	},
+	(table) => [
+		index('notifications_recipient_created_idx').on(table.recipientId, table.createdAt),
+		index('notifications_recipient_unread_idx').on(table.recipientId, table.isRead),
+		uniqueIndex('notifications_event_unique').on(
+			table.recipientId,
+			table.actorId,
+			table.type,
+			table.conversationId,
+			table.messageId,
+			table.workspaceId,
+			table.invitationId
+		)
+	]
+);
+
+export const notificationPreferences = pgTable(
+	'notification_preferences',
+	{
+		userId: text('user_id')
+			.primaryKey()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		directMessages: boolean('direct_messages').notNull().default(true),
+		groupMessages: boolean('group_messages').notNull().default(true),
+		channelMessages: boolean('channel_messages').notNull().default(true),
+		mentions: boolean('mentions').notNull().default(true),
+		replies: boolean('replies').notNull().default(true),
+		workspaceInvitations: boolean('workspace_invitations').notNull().default(true),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	}
 );

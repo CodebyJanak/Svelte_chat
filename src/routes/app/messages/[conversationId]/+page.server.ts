@@ -13,6 +13,12 @@ import {
 	removeReaction,
 	sendMessage
 } from '#lib/server/messages.ts';
+import {
+	checkUploadRateLimit,
+	deleteAttachment,
+	uploadAttachment
+} from '#lib/server/attachments.ts';
+import { getObjectStorage } from '#lib/server/storage.ts';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!locals.user) redirect(302, '/auth/login');
@@ -38,15 +44,46 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const content = form.get('content');
 		const replyToMessageId = form.get('replyToMessageId');
+		const files = form
+			.getAll('attachments')
+			.filter((value): value is File => value instanceof File && value.size > 0);
 		try {
-			await sendMessage(params.conversationId, locals.user.id, {
+			if (files.length > 5) throw new Error('A message can include up to 5 attachments.');
+			if (
+				(typeof content !== 'string' || content.trim().length === 0) &&
+				files.length === 0
+			)
+				throw new Error('Write a message or choose a file.');
+			if (files.length > 0 && !checkUploadRateLimit(locals.user.id))
+				throw new Error('Upload rate limit exceeded. Try again later.');
+			const message = await sendMessage(params.conversationId, locals.user.id, {
 				content: typeof content === 'string' ? content : '',
 				replyToMessageId:
 					typeof replyToMessageId === 'string' && replyToMessageId ? replyToMessageId : undefined
 			});
+			for (const file of files) {
+				await uploadAttachment(
+					params.conversationId,
+					message.id,
+					locals.user.id,
+					file
+				);
+			}
 		} catch (error) {
 			return fail(400, {
 				message: error instanceof Error ? error.message : 'Unable to send message.'
+			});
+		}
+	},
+	attachmentDelete: async ({ request, locals }) => {
+		if (!locals.user) redirect(302, '/auth/login');
+		const attachmentId = (await request.formData()).get('attachmentId');
+		if (typeof attachmentId !== 'string') return fail(400, { message: 'Invalid attachment.' });
+		try {
+			await deleteAttachment(attachmentId, locals.user.id);
+		} catch (error) {
+			return fail(400, {
+				message: error instanceof Error ? error.message : 'Unable to remove attachment.'
 			});
 		}
 	},
